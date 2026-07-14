@@ -1,0 +1,110 @@
+══════════════════════════════════
+VM83:5 🔍 MIDI 详情页播放按钮诊断
+VM83:6 ══════════════════════════════════
+VM83:9 
+📌 1. 检查 JZZ.MIDI.SMF
+VM83:11    ✅ JZZ.MIDI.SMF 存在，类型: function
+VM83:12    SMF 函数源码: function(...args){
+        const h1tag = document.querySelector("h1.font-size-2.mb-1.pl-md-player");
+        downloadMidi(h1tag.textContent.trim()+".mid", args[0]);
+        return oldFunc(...args);
+VM83:25 
+📌 2. 搜索可能的播放按钮
+VM83:70 
+   所有 <button> 元素:
+VM83:73    [btn-0] id="(无)" class="btn btn-primary" text="搜索" visible=false pos=(0,0) size=(0x0)
+VM83:73    [btn-1] id="(无)" class="navbar-toggler btn btn-icon btn-sm rounded-circle" text="=
+                ×" visible=true pos=(440,50) size=(43x43)
+VM83:73    [btn-2] id="(无)" class="btn btn-icon btn-soft-primary rounded-circle ms-player-play d-md-none " text="" visible=true pos=(224,377) size=(50x50)
+VM83:73    [btn-3] id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-loop" text="" visible=true pos=(34,381) size=(43x43)
+VM83:73    [btn-4] id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-settings " text="" visible=true pos=(421,381) size=(43x43)
+VM83:73    [btn-5] id="(无)" class="btn btn-icon btn-soft-primary rounded-circle btn-lg j-play ms-player-play d-none d-md-inline-block mx-3" text="" visible=false pos=(0,0) size=(0x0)
+VM83:73    [btn-6] id="(无)" class="btn btn-sm btn-soft-success position-absolute" text="关注" visible=true pos=(417,573) size=(66x43)
+VM83:73    [btn-7] id="(无)" class="btn btn-white btn-sm mb-3 mr-2 js-fav" text="收藏" visible=true pos=(191,1175) size=(80x43)
+VM83:73    [btn-8] id="(无)" class="js-hs-unfold-invoker btn btn-white btn-sm mb-3 mr-2 dropdown-toggle" text="分享" visible=false pos=(0,0) size=(0x0)
+VM83:73    [btn-9] id="(无)" class="btn btn-soft-secondary btn-sm mr-2" text="取消" visible=true pos=(15,5625) size=(66x43)
+VM83:73    [btn-10] id="(无)" class="btn btn-soft-primary btn-wide btn-sm" text="提交" visible=true pos=(89,5625) size=(160x43)
+VM83:73    [btn-11] id="(无)" class="close" text="×" visible=false pos=(0,0) size=(0x0)
+VM83:73    [btn-12] id="(无)" class="btn btn-sm btn-primary mdl-ok" text="确定" visible=false pos=(0,0) size=(0x0)
+VM83:73    [btn-13] id="(无)" class="btn btn-sm btn-soft-secondary" text="取消" visible=false pos=(0,0) size=(0x0)
+VM83:77 
+📌 3. 查看播放器/音频相关元素
+VM83:82    "[class*="player"]" → 12 个
+VM83:84      [0] tag=<DIV> id="(无)" class="col-lg-8 ms-player-container p-upload-122177" visible=true
+VM83:84      [1] tag=<H1> id="(无)" class="font-size-2 mb-1 pl-md-player" visible=true
+VM83:84      [2] tag=<P> id="(无)" class="text-muted pl-md-player" visible=true
+VM83:84      [3] tag=<DIV> id="(无)" class="text-secondary pt-3 small ms-player-info text-right" visible=true
+VM83:84      [4] tag=<DIV> id="(无)" class="d-flex flex-wrap align-items-center justify-content-around space-bottom-1 space-top-1 ms-player-ctrl" visible=true
+VM83:84      [5] tag=<DIV> id="(无)" class="flex-grow-1 d-block px-3 w-100 w-md-60 mb-2 mb-md-0 ms-player-slider" visible=true
+VM83:84      [6] tag=<A> id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-prev" visible=true
+VM83:84      [7] tag=<A> id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-next" visible=true
+VM83:84      [8] tag=<BUTTON> id="(无)" class="btn btn-icon btn-soft-primary rounded-circle ms-player-play d-md-none " visible=true
+VM83:84      [9] tag=<BUTTON> id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-loop" visible=true
+VM83:84      [10] tag=<BUTTON> id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-settings " visible=true
+VM83:84      [11] tag=<BUTTON> id="(无)" class="btn btn-icon btn-soft-primary rounded-circle btn-lg j-play ms-player-play d-none d-md-inline-block mx-3" visible=false
+VM83:82    "[id*="player"]" → 4 个
+VM83:84      [0] tag=<DIV> id="player" class="(无)" visible=true
+VM83:84      [1] tag=<DIV> id="playerSettings" class="modal fade" visible=false
+VM83:84      [2] tag=<INPUT> id="player_ogg" class="custom-control-input" visible=false
+VM83:84      [3] tag=<INPUT> id="player_midi" class="custom-control-input" visible=false
+VM83:82    "#player" → 1 个
+VM83:84      [0] tag=<DIV> id="player" class="(无)" visible=true
+VM83:90 
+📌 4. 去重后的"播放相关"候选元素汇总:
+VM83:107    [0] ✅可见 <DIV> id="player" class="(无)" text="" selector="[id*="play"]"
+VM83:107    [1] ❌隐藏 <DIV> id="playerSettings" class="modal fade" text="播放设置
+×
+
+
+使用OGG播放器试听将mid通过sf2自动转换而来的低音质OGG音频，音色可能有差异
+
+
+使用MIDI播放器试听需安装浏览器插件，不支持手机，" selector="[id*="play"]"
+VM83:107    [2] ❌隐藏 <INPUT> id="player_ogg" class="custom-control-input" text="" selector="[id*="play"]"
+VM83:107    [3] ❌隐藏 <INPUT> id="player_midi" class="custom-control-input" text="" selector="[id*="play"]"
+VM83:107    [4] ✅可见 <DIV> id="(无)" class="col-lg-8 ms-player-container p-upload-122177" text="LiSA - Piano Suite (Animenz)                                    
+               " selector="[class*="play"]"
+VM83:107    [5] ✅可见 <H1> id="(无)" class="font-size-2 mb-1 pl-md-player" text="LiSA - Piano Suite (Animenz)" selector="[class*="play"]"
+VM83:107    [6] ✅可见 <P> id="(无)" class="text-muted pl-md-player" text="由 銀樂 上传于 2020年11月19日" selector="[class*="play"]"
+VM83:107    [7] ✅可见 <DIV> id="(无)" class="text-secondary pt-3 small ms-player-info text-right" text="播放帮助" selector="[class*="play"]"
+VM83:107    [8] ✅可见 <DIV> id="(无)" class="d-flex flex-wrap align-items-center justify-content-around s" text="" selector="[class*="play"]"
+VM83:107    [9] ✅可见 <DIV> id="(无)" class="flex-grow-1 d-block px-3 w-100 w-md-60 mb-2 mb-md-0 ms-playe" text="" selector="[class*="play"]"
+VM83:107    [10] ✅可见 <A> id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-prev" text="" selector="[class*="play"]"
+VM83:107    [11] ✅可见 <A> id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-next" text="" selector="[class*="play"]"
+VM83:107    [12] ✅可见 <BUTTON> id="(无)" class="btn btn-icon btn-soft-primary rounded-circle ms-player-play " text="" selector="[class*="play"]"
+VM83:107    [13] ✅可见 <I> id="(无)" class="fa fa-play" text="" selector="[class*="play"]"
+VM83:107    [14] ✅可见 <BUTTON> id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-loop" text="" selector="[class*="play"]"
+VM83:107    [15] ✅可见 <BUTTON> id="(无)" class="btn btn-icon btn-ghost-secondary btn-sm ms-player-settings " text="" selector="[class*="play"]"
+VM83:107    [16] ❌隐藏 <BUTTON> id="(无)" class="btn btn-icon btn-soft-primary rounded-circle btn-lg j-play m" text="" selector="[class*="play"]"
+VM83:107    [17] ❌隐藏 <I> id="(无)" class="fa fa-play" text="" selector="[class*="play"]"
+VM83:112 
+📌 5. 尝试 Hook SMF 并自动触发（实验性）
+VM83:130    ✅ 已临时 Hook SMF
+VM83:135    尝试点击 13 个可见候选按钮（每次间隔 2 秒）...
+VM83:138    → 点击 [0]: <DIV> "" ...
+Promise {<pending>}
+VM83:159    → 未触发 SMF，继续下一个...
+VM83:138    → 点击 [1]: <DIV> "LiSA - Piano Suite (Animenz)                      " ...
+VM83:159    → 未触发 SMF，继续下一个...
+VM83:138    → 点击 [2]: <H1> "LiSA - Piano Suite (Animenz)" ...
+VM83:159    → 未触发 SMF，继续下一个...
+VM83:138    → 点击 [3]: <P> "由 銀樂 上传于 2020年11月19日" ...
+VM83:159    → 未触发 SMF，继续下一个...
+VM83:138    → 点击 [4]: <DIV> "播放帮助" ...
+VM83:159    → 未触发 SMF，继续下一个...
+VM83:138    → 点击 [5]: <DIV> "" ...
+VM83:159    → 未触发 SMF，继续下一个...
+VM83:138    → 点击 [6]: <DIV> "" ...
+VM83:159    → 未触发 SMF，继续下一个...
+VM83:138    → 点击 [7]: <A> "" ...
+VM83:159    → 未触发 SMF，继续下一个...
+VM83:138    → 点击 [8]: <A> "" ...
+VM83:159    → 未触发 SMF，继续下一个...
+VM83:138    → 点击 [9]: <BUTTON> "" ...
+VM83:126    🎉🎉🎉 SMF 被调用了！第一个参数长度: 20305 字符
+VM83:154    ✅✅✅ 成功！点击 [9] 触发了 SMF 调用！
+VM83:155    播放按钮选择器: "[class*="play"]"
+VM83:156    标签: <BUTTON> id="(无)" class="btn btn-icon btn-soft-primary rounded-circle ms-player-play d-md-none "
+VM83:178 
+══════════════════════════════════
+VM83:179 📋 诊断完成。请将以上全部输出贴给我。

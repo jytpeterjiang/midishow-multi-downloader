@@ -1,0 +1,28 @@
+🔍 开始测试 fetch 搜索页: https://www.midishow.com/search/result?q=animenz&page=1
+Promise {<pending></pending>}
+VM3660:7 ✅ HTTP 状态: 200
+VM3660:8    Content-Type: text/html; charset=UTF-8
+VM3660:11    返回内容长度: 138633 字符
+VM3660:18 ✅ 解析到结果数: 20
+VM3660:24    第一条: Pokemon Medley (Animenz) → https://www.midishow.com/midi/pokemon-medley-animenz-midi-download-122183
+VM3660:30    [1] Pokemon Medley (Animenz) → https://www.midishow.com/midi/pokemon-medley-animenz-midi-download-122183
+VM3660:30    [2] World End -Animenz → https://www.midishow.com/midi/world-end-animenz-midi-download-122207
+VM3660:30    [3] Animenz my dearest 10 year anniversay edition → https://www.midishow.com/midi/animenz-my-dearest-10-year-anniversay-edition-midi-download-197455
+VM3660:30    [4] Animenz - Unravel (Fixed) → https://www.midishow.com/midi/animenz-unravel-fixed-midi-download-208576
+VM3660:30    [5] Animenz - Swordland → https://www.midishow.com/midi/animenz-swordland-midi-download-149667
+VM3660:30    [6] Animenz - Brave Shine 红a帅醒歌 → https://www.midishow.com/midi/animenz-brave-shine-a-midi-download-156984
+VM3660:30    [7] 魔法师的新娘OP HERE-Animenz → https://www.midishow.com/midi/op-here-animenz-midi-download-122166
+VM3660:30    [8] Animenz–天空之城 → https://www.midishow.com/midi/animenz-midi-download-128922
+VM3660:30    [9] animenz鸟之诗（AI） → https://www.midishow.com/midi/animenz-ai-midi-download-241985
+VM3660:30    [10] 星之所在 Hoshino Arika -animenz → https://www.midishow.com/midi/hoshino-arika-animenz-midi-download-122167
+VM3660:30    [11] Zelda A link to the past (Animenz) → https://www.midishow.com/midi/zelda-a-link-to-the-past-animenz-midi-download-122208
+VM3660:30    [12] 【Animenz】Kizuna Music - BanG Dream! S2 OP 羁绊之歌 → https://www.midishow.com/midi/animenz-kizuna-music-bang-dream-s2-op-midi-download-122174
+VM3660:30    [13] NO GAME NO LIFE游戏人生OP This Game  (Animenz 2021 ver.) → https://www.midishow.com/midi/no-game-no-life-op-this-game-animenz-2021-ver-midi-download-124844
+VM3660:30    [14] Golden Age of Anime—Animenz 2017深圳演奏会节选 → https://www.midishow.com/midi/golden-age-of-anime-animenz-2017-midi-download-122162
+VM3660:30    [15] Animenz-罪恶王冠ost-Bios（十周年版） → https://www.midishow.com/midi/animenz-ost-bios-midi-download-142796
+VM3660:30    [16] Avid - 86 → https://www.midishow.com/midi/avid-86-midi-download-236085
+VM3660:30    [17] 【Animenz】打上花火 → https://www.midishow.com/midi/animenz-midi-download-175359
+VM3660:30    [18] Animenz 家有女友op → https://www.midishow.com/midi/animenz-op-midi-download-157456
+VM3660:30    [19] ARIA - AQUA → https://www.midishow.com/midi/aria-aqua-midi-download-122143
+VM3660:30    [20] 鬼灭之刃 - 灶门炭治郎のうた-竈門炭治郎のうた -Kamado Tanjiro no Uta-灶门炭治郎的歌- animenz → https://www.midishow.com/midi/kamado-tanjiro-no-uta-animenz-midi-download-122171
+VM3660:36 ✅ 分页导航存在: true
