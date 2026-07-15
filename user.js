@@ -1,14 +1,22 @@
 // ==UserScript==
-// @name         midishow下载器
+// @name         midishow高级批量下载器
 // @namespace    http://tampermonkey.net/
 // @version      2.1.0
-// @description  支持单曲下载与批量搜索打包下载
-// @author       You
+// @description  支持单曲下载与搜索关键词批量打包下载
+// @author       jytpeterjiang
 // @match        https://www.midishow.com/*
 // @require      https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=midishow.com
 // @grant        none
 // ==/UserScript==
+//
+// 参考项目：https://github.com/Saobby/midishow-downloader-js
+// 参考项目版权：Copyright (c) 2026 Zhichen Wan
+//           基于 MIT 许可证进行修改和扩展
+// 修改版权：Copyright (c) 2026 Yutao Jiang
+//           新增功能：多路并发下载、搜索关键词批量打包、UI 面板等
+//
+// Licensed under the MIT License.
 
 (function() {
     'use strict';
