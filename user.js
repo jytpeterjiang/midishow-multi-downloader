@@ -142,8 +142,11 @@
     // ═══════════════════════════════════════════════════════════
 
     // ── 全局配置 ──
-    const IFRAME_TIMEOUT = 30000;  // 每个 iframe 最大等待时间
-    const STAGGER_DELAY = 200;     // 并发 worker 启动间隔 ms
+    const IFRAME_TIMEOUT = 30000;     // 每个 iframe 最大等待时间
+    const STAGGER_DELAY = 1500;       // 并发 worker 启动间隔 ms
+    const REQUEST_DELAY = 1000;       // 同 worker 内连续请求间隔 ms
+    const COOLDOWN_ON_BLOCK = 15000;  // 被 Cloudflare 拦截后冷却时间 ms
+    const MAX_CONSECUTIVE_TIMEOUTS = 2; // 连续超时触发冷却的阈值
 
     // ── 应用状态 ──
     const appState = {
@@ -153,7 +156,8 @@
         isSearching: false,
         isDownloading: false,
         panelVisible: false,
-        concurrency: 2,         // 并发下载数 (1-4)
+        concurrency: 1,         // 并发下载数 (1-4)
+        abortController: null,  // 用于停止下载的 AbortController
     };
 
     // ═══════════════════════════════════════════════════════════
@@ -161,7 +165,7 @@
     // ═══════════════════════════════════════════════════════════
 
     function isMidiDetailPage() {
-        return /\/midi\/\d/.test(location.pathname);
+        return location.pathname.includes('/midi/');
     }
 
     function installSingleDownloadHook() {
@@ -709,17 +713,23 @@
                             <input id="ms-page-end" type="number" min="1" value="1">
                         </div>
                     </div>
-                    <div class="ms-form-group">
-                        <label>并发下载</label>
-                        <div class="ms-range-wrap">
-                            <span style="font-size:11px;color:#6c7086">1</span>
-                            <input id="ms-concurrency" type="range" min="1" max="4" value="2">
-                            <span style="font-size:11px;color:#6c7086">4</span>
-                            <span id="ms-concurrency-val" class="ms-range-val">2</span>
+                    <!-- 下载配置分隔区域 -->
+                    <div style="margin-top:8px;padding-top:14px;border-top:1px solid #313244">
+                        <div class="ms-form-group">
+                            <label>并发下载</label>
+                            <div class="ms-range-wrap">
+                                <span style="font-size:11px;color:#6c7086">1</span>
+                                <input id="ms-concurrency" type="range" min="1" max="4" value="1">
+                                <span style="font-size:11px;color:#6c7086">4</span>
+                                <span id="ms-concurrency-val" class="ms-range-val">1</span>
+                            </div>
+                        </div>
+                        <div style="color:#f38ba8;font-size:11px;margin-top:4px;line-height:1.4">
+                            ⚠ 并发过高可能导致被暂时封锁，请慎重！
                         </div>
                     </div>
                     <button id="ms-search-btn" class="ms-btn ms-btn-primary"
-                            style="width:100%">搜索</button>
+                            style="width:100%;margin-top:14px">搜索</button>
 
                     <!-- 结果列表头 -->
                     <div id="ms-results-header" style="display:none">
@@ -754,6 +764,8 @@
                     <div id="ms-progress-bar-wrap">
                         <div id="ms-progress-bar"></div>
                     </div>
+                    <button id="ms-stop-btn" class="ms-btn ms-btn-danger ms-btn-sm"
+                            style="align-self:flex-start;margin-top:4px;display:none">停止并打包</button>
                     <div id="ms-log"></div>
                 </div>
             </div>`;
@@ -801,6 +813,7 @@
         panel.querySelector('#ms-dl-selected').addEventListener('click', () => startBatchDownload('selected'));
         panel.querySelector('#ms-dl-all').addEventListener('click', () => startBatchDownload('all'));
         panel.querySelector('#ms-clear-list').addEventListener('click', clearResults);
+        panel.querySelector('#ms-stop-btn').addEventListener('click', stopAndPackage);
 
         // 回车搜索
         searchInput.addEventListener('keydown', (e) => {
@@ -921,9 +934,12 @@
                 renderResults();
                 updateProgress(pageCount, totalPages);
 
-                if (added === 0 && page === pageStart) {
+                if (items.length === 0 && page === pageStart) {
                     appendLog('未找到任何结果，请检查关键词是否正确', 'warn');
                     break;
+                }
+                if (added === 0 && page === pageStart) {
+                    appendLog('起始页无新增曲目（均已被去重），建议更换排序方式或增大页数范围', 'warn');
                 }
 
                 appendLog(`  第 ${page} 页: 新增 ${added} 条`, added > 0 ? 'ok' : 'err');
@@ -1016,6 +1032,20 @@
         }
     }
 
+    // ── 停止下载并打包已下载的曲目 ──
+    function stopAndPackage() {
+        if (!appState.isDownloading) return;
+
+        appendLog('用户请求停止下载，正在终止...', 'warn');
+
+        if (appState.abortController) {
+            appState.abortController.abort();
+        }
+
+        const stopBtn = panel.querySelector('#ms-stop-btn');
+        if (stopBtn) stopBtn.style.display = 'none';
+    }
+
     // ═══════════════════════════════════════════════════════════
     // Phase 4 — 批量下载（并发 worker 池）
     // ═══════════════════════════════════════════════════════════
@@ -1037,8 +1067,14 @@
 
         // 准备
         appState.isDownloading = true;
+        appState.abortController = new AbortController();
         appState.downloadResults.clear();
         showProgress();
+
+        // 显示停止按钮
+        const stopBtn = panel.querySelector('#ms-stop-btn');
+        if (stopBtn) stopBtn.style.display = '';
+
         updateProgress(0, targets.length);
 
         // 禁用按钮
@@ -1054,9 +1090,28 @@
         const startTime = Date.now();
         let nextIdx = 0;
         let completed = 0;
+        let wasStopped = false;
 
         async function worker() {
+            let consecutiveTimeouts = 0;
+
             while (nextIdx < targets.length) {
+                // 检查是否请求停止
+                if (appState.abortController && appState.abortController.signal.aborted) {
+                    break;
+                }
+
+                // 连续超时触发冷却
+                if (consecutiveTimeouts >= MAX_CONSECUTIVE_TIMEOUTS) {
+                    appendLog(`连续 ${consecutiveTimeouts} 次超时，可能被 Cloudflare 限流，暂停 ${COOLDOWN_ON_BLOCK / 1000} 秒...`, 'warn');
+                    await sleep(COOLDOWN_ON_BLOCK);
+
+                    // 冷却后再次检查是否停止
+                    if (appState.abortController && appState.abortController.signal.aborted) break;
+
+                    consecutiveTimeouts = 0;
+                }
+
                 const idx = nextIdx++;
                 const item = targets[idx];
                 const prefix = `[${idx + 1}/${targets.length}]`;
@@ -1064,7 +1119,8 @@
                 appendLog(`${prefix} ${truncate(item.title, 45)}`, 'info');
 
                 try {
-                    const data = await downloadOneViaIframe(item.url);
+                    const data = await downloadOneViaIframe(item.url, appState.abortController.signal);
+                    consecutiveTimeouts = 0;
                     appState.downloadResults.set(item.url, {
                         title: item.title,
                         data: data,
@@ -1072,6 +1128,12 @@
                     });
                     appendLog(`  OK (${(data.length / 1024).toFixed(1)} KB)`, 'ok');
                 } catch (err) {
+                    // 用户取消 — 立即退出 worker
+                    if (err.message === '用户取消') {
+                        appendLog(`  已取消`, 'warn');
+                        break;
+                    }
+                    consecutiveTimeouts++;
                     appState.downloadResults.set(item.url, {
                         title: item.title,
                         data: null,
@@ -1083,6 +1145,12 @@
 
                 completed++;
                 updateProgress(completed, targets.length);
+
+                // 请求间隔（未停止且有下一项时）
+                if (nextIdx < targets.length &&
+                    !(appState.abortController && appState.abortController.signal.aborted)) {
+                    await sleep(REQUEST_DELAY);
+                }
             }
         }
 
@@ -1097,13 +1165,22 @@
 
         await Promise.all(workers);
 
+        // 判断是否被用户停止
+        wasStopped = appState.abortController && appState.abortController.signal.aborted;
+
         // 恢复 UI
         btnSelected.disabled = false;
         btnAll.disabled = false;
+        if (stopBtn) stopBtn.style.display = 'none';
         appState.isDownloading = false;
+        appState.abortController = null;
 
         const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
         const successCount = [...appState.downloadResults.values()].filter(r => r.success).length;
+
+        if (wasStopped) {
+            appendLog(`已停止 (${elapsed}s)`, 'warn');
+        }
         appendLog(`完成: ${successCount}/${targets.length} 成功 (${elapsed}s)`,
             successCount === targets.length ? 'ok' : 'err');
 
@@ -1113,11 +1190,13 @@
             await packageAndDownload();
         }
 
-        // 下载完成后自动关闭面板
-        setTimeout(closePanel, 1500);
+        // 正常完成时自动关闭面板；被停止时保持面板打开供用户查看
+        if (!wasStopped) {
+            setTimeout(closePanel, 1500);
+        }
     }
 
-    function downloadOneViaIframe(url) {
+    function downloadOneViaIframe(url, signal) {
         return new Promise((resolve, reject) => {
             const iframe = document.createElement('iframe');
             // 隐藏 iframe，避免音频干扰（不设置 muted，因为需要页面正常渲染播放器）
@@ -1126,6 +1205,37 @@
             iframe.src = url;
 
             let resolved = false;
+
+            function cleanup() {
+                if (signal) {
+                    signal.removeEventListener('abort', onAbort);
+                }
+                window.removeEventListener('message', handleMessage);
+                // 延迟移除 iframe，避免正在进行的请求被中断
+                setTimeout(() => {
+                    try {
+                        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+                    } catch (_) { /* 忽略 */ }
+                }, 2000);
+            }
+
+            function onAbort() {
+                if (!resolved) {
+                    resolved = true;
+                    clearTimeout(timer);
+                    cleanup();
+                    reject(new Error('用户取消'));
+                }
+            }
+
+            // 如果已有 abort signal，监听
+            if (signal) {
+                if (signal.aborted) {
+                    onAbort();
+                    return;
+                }
+                signal.addEventListener('abort', onAbort, { once: true });
+            }
 
             const timer = setTimeout(() => {
                 if (!resolved) {
@@ -1159,16 +1269,6 @@
                         reject(new Error(e.data.error || '未知错误'));
                     }
                 }
-            }
-
-            function cleanup() {
-                window.removeEventListener('message', handleMessage);
-                // 延迟移除 iframe，避免正在进行的请求被中断
-                setTimeout(() => {
-                    try {
-                        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-                    } catch (_) { /* 忽略 */ }
-                }, 2000);
             }
 
             window.addEventListener('message', handleMessage);
