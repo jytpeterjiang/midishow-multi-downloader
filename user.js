@@ -1,13 +1,10 @@
 // ==UserScript==
 // @name         midishow下载器
 // @namespace    http://tampermonkey.net/
-// @version      2.0.0
+// @version      2.1.0
 // @description  支持单曲下载与批量搜索打包下载
 // @author       You
-// @match        https://www.midishow.com/midi/*
-// @match        https://www.midishow.com/zh-tw/midi/*
-// @match        https://www.midishow.com/search/*
-// @match        https://www.midishow.com/zh-tw/search/*
+// @match        https://www.midishow.com/*
 // @require      https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=midishow.com
 // @grant        none
@@ -145,17 +142,18 @@
     // ═══════════════════════════════════════════════════════════
 
     // ── 全局配置 ──
-    const MAX_BATCH_SIZE = 50;
     const IFRAME_TIMEOUT = 30000;  // 每个 iframe 最大等待时间
-    const DOWNLOAD_DELAY = 1000;   // 下载间隔 ms（避免触发频率限制）
+    const STAGGER_DELAY = 200;     // 并发 worker 启动间隔 ms
 
     // ── 应用状态 ──
     const appState = {
         results: [],            // { title, url }[]
         downloadResults: new Map(), // url -> { title, data: Uint8Array, success: bool, error?: string }
+        seenUrls: new Set(),    // 去重用 URL 集合
         isSearching: false,
         isDownloading: false,
         panelVisible: false,
+        concurrency: 2,         // 并发下载数 (1-4)
     };
 
     // ═══════════════════════════════════════════════════════════
@@ -528,6 +526,89 @@
 #ms-log .log-err  { color: #f38ba8; }
 #ms-log .log-info { color: #89b4fa; }
 #ms-log .log-warn { color: #f9e2af; }
+
+/* 下拉框 */
+.ms-form-group select {
+    padding: 9px 12px;
+    border: 1px solid #313244;
+    border-radius: 8px;
+    background: #181825;
+    color: #cdd6f4;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.2s;
+    box-sizing: border-box;
+    cursor: pointer;
+    width: 100%;
+}
+.ms-form-group select:focus {
+    border-color: #667eea;
+}
+
+/* 滑动条 */
+.ms-range-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.ms-range-wrap input[type="range"] {
+    flex: 1;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    background: #313244;
+    border-radius: 3px;
+    outline: none;
+    cursor: pointer;
+}
+.ms-range-wrap input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(102, 126, 234, 0.3);
+}
+.ms-range-val {
+    font-size: 13px;
+    font-weight: 600;
+    color: #cdd6f4;
+    min-width: 22px;
+    text-align: center;
+}
+
+/* 登录区域 */
+#ms-login-section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: 30px 0;
+    text-align: center;
+    flex: 1;
+}
+#ms-login-section .ms-warn-icon {
+    font-size: 48px;
+    line-height: 1;
+}
+#ms-login-section .ms-login-text {
+    font-size: 14px;
+    color: #a6adc8;
+    line-height: 1.8;
+}
+#ms-login-section .ms-login-link {
+    color: #89b4fa;
+    text-decoration: underline;
+    cursor: pointer;
+    font-size: 13px;
+}
+#ms-login-section .ms-login-hint {
+    font-size: 11px;
+    color: #6c7086;
+}
         `;
         document.head.appendChild(style);
     }
@@ -538,24 +619,37 @@
 
     // ── 创建 UI ──
     function createUI() {
-        // 浮动按钮
+        // ── 浮动按钮 ──
         floatingBtn = document.createElement('button');
         floatingBtn.id = 'ms-dl-btn';
-        floatingBtn.title = 'MidiShow 批量下载器';
         floatingBtn.innerHTML = `
             <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
             </svg>`;
-        floatingBtn.addEventListener('click', togglePanel);
+
+        // 动态 tooltip + 左右键行为
+        if (isMidiDetailPage()) {
+            floatingBtn.title = '左键下载当前 MIDI | 右键批量面板';
+            floatingBtn.addEventListener('click', directDownloadCurrentMidi);
+        } else {
+            floatingBtn.title = 'MidiShow 批量下载器';
+            floatingBtn.addEventListener('click', togglePanel);
+        }
+        // 右键：全站统一弹出面板
+        floatingBtn.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            togglePanel();
+        });
+
         document.body.appendChild(floatingBtn);
 
-        // 遮罩
+        // ── 遮罩 ──
         overlay = document.createElement('div');
         overlay.id = 'ms-panel-overlay';
         overlay.addEventListener('click', closePanel);
         document.body.appendChild(overlay);
 
-        // 侧面板
+        // ── 侧面板 ──
         panel = document.createElement('div');
         panel.id = 'ms-panel';
         panel.innerHTML = `
@@ -564,50 +658,95 @@
                 <button id="ms-panel-close" title="关闭">&times;</button>
             </div>
             <div id="ms-panel-body">
-                <!-- 搜索表单 -->
-                <div class="ms-form-group">
-                    <label>搜索关键词</label>
-                    <input id="ms-search-input" type="text"
-                           placeholder="例如: animenz  或  user:Zygarde animenz">
+                <!-- 登录提示区域（默认隐藏） -->
+                <div id="ms-login-section" style="display:none">
+                    <div class="ms-warn-icon">&#x26A0;&#xFE0F;</div>
+                    <div class="ms-login-text">
+                        您尚未登录 MidiShow<br>
+                        批量下载功能需要登录后才能使用
+                    </div>
+                    <a class="ms-login-link" href="https://www.midishow.com/user/account/login"
+                       target="_blank" rel="noopener">
+                        &#x1F517; 前往登录页面（新标签页打开）
+                    </a>
+                    <div class="ms-login-hint">登录后请点击下方按钮</div>
+                    <button id="ms-login-check" class="ms-btn ms-btn-primary">
+                        我已完成登录
+                    </button>
                 </div>
-                <div class="ms-form-row">
+
+                <!-- 搜索区域（默认可见） -->
+                <div id="ms-search-section">
                     <div class="ms-form-group">
-                        <label>起始页</label>
-                        <input id="ms-page-start" type="number" min="1" value="1">
+                        <label>搜索关键词</label>
+                        <input id="ms-search-input" type="text"
+                               placeholder="例如: animenz  或  user:Zygarde animenz">
+                    </div>
+                    <div class="ms-form-row">
+                        <div class="ms-form-group">
+                            <label>排序方式</label>
+                            <select id="ms-sort-select">
+                                <option value="default">综合排序</option>
+                                <option value="time_desc">最新优先</option>
+                                <option value="time_asc">最早优先</option>
+                                <option value="popularity">人气热度</option>
+                                <option value="marks">星级评分</option>
+                            </select>
+                        </div>
+                        <div class="ms-form-group">
+                            <label>最多收取（条）</label>
+                            <input id="ms-max-batch" type="number" min="0"
+                                   placeholder="留空不限制" value="">
+                        </div>
+                    </div>
+                    <div class="ms-form-row">
+                        <div class="ms-form-group">
+                            <label>起始页</label>
+                            <input id="ms-page-start" type="number" min="1" value="1">
+                        </div>
+                        <div class="ms-form-group">
+                            <label>结束页</label>
+                            <input id="ms-page-end" type="number" min="1" value="1">
+                        </div>
                     </div>
                     <div class="ms-form-group">
-                        <label>结束页</label>
-                        <input id="ms-page-end" type="number" min="1" value="1">
+                        <label>并发下载</label>
+                        <div class="ms-range-wrap">
+                            <span style="font-size:11px;color:#6c7086">1</span>
+                            <input id="ms-concurrency" type="range" min="1" max="4" value="2">
+                            <span style="font-size:11px;color:#6c7086">4</span>
+                            <span id="ms-concurrency-val" class="ms-range-val">2</span>
+                        </div>
                     </div>
-                </div>
-                <button id="ms-search-btn" class="ms-btn ms-btn-primary"
-                        style="width:100%">搜索</button>
+                    <button id="ms-search-btn" class="ms-btn ms-btn-primary"
+                            style="width:100%">搜索</button>
 
-                <!-- 结果列表头 -->
-                <div id="ms-results-header" style="display:none">
-                    <span id="ms-results-count">0 条结果</span>
-                    <div style="display:flex;gap:6px">
-                        <button id="ms-select-all"
-                                class="ms-btn ms-btn-secondary ms-btn-sm">全选</button>
-                        <button id="ms-deselect-all"
-                                class="ms-btn ms-btn-secondary ms-btn-sm">取消</button>
+                    <!-- 结果列表头 -->
+                    <div id="ms-results-header" style="display:none">
+                        <span id="ms-results-count">0 条结果</span>
+                        <div style="display:flex;gap:6px">
+                            <button id="ms-select-all"
+                                    class="ms-btn ms-btn-secondary ms-btn-sm">全选</button>
+                            <button id="ms-deselect-all"
+                                    class="ms-btn ms-btn-secondary ms-btn-sm">取消</button>
+                        </div>
                     </div>
-                </div>
 
-                <!-- 结果列表 -->
-                <div id="ms-results-list">
-                    <div class="ms-empty">输入关键词开始搜索</div>
-                </div>
+                    <!-- 结果列表 -->
+                    <div id="ms-results-list">
+                        <div class="ms-empty">输入关键词开始搜索</div>
+                    </div>
 
-                <!-- 操作按钮 -->
-                <div id="ms-action-bar" style="display:none">
-                    <button id="ms-dl-selected"
-                            class="ms-btn ms-btn-success">下载选中</button>
-                    <button id="ms-dl-all"
-                            class="ms-btn ms-btn-primary">下载全部</button>
-                    <button id="ms-clear-list"
-                            class="ms-btn ms-btn-danger ms-btn-sm">清空</button>
-                </div>
+                    <!-- 操作按钮 -->
+                    <div id="ms-action-bar" style="display:none">
+                        <button id="ms-dl-selected"
+                                class="ms-btn ms-btn-success">下载选中</button>
+                        <button id="ms-dl-all"
+                                class="ms-btn ms-btn-primary">下载全部</button>
+                        <button id="ms-clear-list"
+                                class="ms-btn ms-btn-danger ms-btn-sm">清空</button>
+                    </div>
+                </div><!-- /#ms-search-section -->
 
                 <!-- 进度面板（初始隐藏） -->
                 <div id="ms-progress-section" style="display:none">
@@ -635,12 +774,28 @@
         const qParam = urlParams.get('q');
         if (qParam && location.pathname.includes('/search/')) {
             searchInput.value = qParam;
-            pageEndInput.value = '';   // 用户再决定获取几页
+            pageEndInput.value = '';
         }
+
+        // 并发滑动条联动数值显示
+        const concurrencySlider = panel.querySelector('#ms-concurrency');
+        const concurrencyVal = panel.querySelector('#ms-concurrency-val');
+        concurrencySlider.addEventListener('input', () => {
+            concurrencyVal.textContent = concurrencySlider.value;
+            appState.concurrency = parseInt(concurrencySlider.value);
+        });
+        appState.concurrency = parseInt(concurrencySlider.value);
 
         // 事件绑定
         panel.querySelector('#ms-panel-close').addEventListener('click', closePanel);
         panel.querySelector('#ms-search-btn').addEventListener('click', doSearch);
+        panel.querySelector('#ms-login-check').addEventListener('click', () => {
+            if (checkLoginStatus()) {
+                showSearchSection();
+            } else {
+                alert('仍未检测到登录状态，请确认已登录后再试');
+            }
+        });
         panel.querySelector('#ms-select-all').addEventListener('click', () => setAllCheckboxes(true));
         panel.querySelector('#ms-deselect-all').addEventListener('click', () => setAllCheckboxes(false));
         panel.querySelector('#ms-dl-selected').addEventListener('click', () => startBatchDownload('selected'));
@@ -662,6 +817,13 @@
         panel.classList.add('open');
         overlay.classList.add('show');
         floatingBtn.style.display = 'none';
+
+        // 检测登录态
+        if (checkLoginStatus()) {
+            showSearchSection();
+        } else {
+            showLoginSection();
+        }
     }
 
     function closePanel() {
@@ -669,6 +831,16 @@
         panel.classList.remove('open');
         overlay.classList.remove('show');
         floatingBtn.style.display = 'flex';
+    }
+
+    function showLoginSection() {
+        panel.querySelector('#ms-login-section').style.display = 'flex';
+        panel.querySelector('#ms-search-section').style.display = 'none';
+    }
+
+    function showSearchSection() {
+        panel.querySelector('#ms-login-section').style.display = 'none';
+        panel.querySelector('#ms-search-section').style.display = '';
     }
 
     function setAllCheckboxes(checked) {
@@ -679,6 +851,7 @@
 
     function clearResults() {
         appState.results = [];
+        appState.seenUrls.clear();
         appState.downloadResults.clear();
         renderResults();
         hideProgress();
@@ -700,49 +873,53 @@
 
         const pageStart = parseInt(panel.querySelector('#ms-page-start').value) || 1;
         const pageEnd = parseInt(panel.querySelector('#ms-page-end').value) || pageStart;
+        const maxBatch = parseInt(panel.querySelector('#ms-max-batch').value) || 0;
+        const sort = panel.querySelector('#ms-sort-select').value || 'default';
 
         if (pageStart < 1 || pageEnd < 1 || pageEnd < pageStart) {
             appendLog('页码范围无效，请检查', 'warn');
             return;
         }
 
-        // 准备
+        // 准备 — 不清空之前的结果，支持多次搜索累计
         appState.isSearching = true;
         const searchBtn = panel.querySelector('#ms-search-btn');
         searchBtn.disabled = true;
         searchBtn.textContent = '搜索中...';
 
-        clearResults();
         showProgress();
-        updateProgress(0, pageEnd - pageStart + 1);
-        appendLog(`开始搜索: "${keyword}"  (第 ${pageStart}-${pageEnd} 页)`, 'info');
+        const totalPages = pageEnd - pageStart + 1;
+        updateProgress(0, totalPages);
+        appendLog(`开始搜索: "${keyword}" (第 ${pageStart}-${pageEnd} 页, 排序: ${sort})`, 'info');
 
         let pageCount = 0;
+        const limit = maxBatch > 0 ? maxBatch : Infinity;
         try {
             for (let page = pageStart; page <= pageEnd; page++) {
-                if (appState.results.length >= MAX_BATCH_SIZE) {
-                    appendLog(`已达到上限 ${MAX_BATCH_SIZE} 条，停止搜索`, 'warn');
+                if (appState.results.length >= limit) {
+                    appendLog(`已达到累计上限 ${maxBatch} 条，停止搜索`, 'warn');
                     break;
                 }
 
                 pageCount++;
                 appendLog(`获取第 ${page} 页...`, 'info');
 
-                const html = await fetchSearchPage(keyword, page);
+                const html = await fetchSearchPage(keyword, page, sort);
                 const items = parseSearchResults(html);
 
-                // 去重 — 同一个 url 不重复添加
+                // 去重 — 使用 Set O(1) 检查
                 let added = 0;
                 for (const item of items) {
-                    if (appState.results.length >= MAX_BATCH_SIZE) break;
-                    if (!appState.results.some(r => r.url === item.url)) {
+                    if (appState.results.length >= limit) break;
+                    if (!appState.seenUrls.has(item.url)) {
+                        appState.seenUrls.add(item.url);
                         appState.results.push(item);
                         added++;
                     }
                 }
 
                 renderResults();
-                updateProgress(pageCount, pageEnd - pageStart + 1);
+                updateProgress(pageCount, totalPages);
 
                 if (added === 0 && page === pageStart) {
                     appendLog('未找到任何结果，请检查关键词是否正确', 'warn');
@@ -767,8 +944,8 @@
         }
     }
 
-    async function fetchSearchPage(keyword, page) {
-        const url = `https://www.midishow.com/search/result?q=${encodeURIComponent(keyword)}&page=${page}`;
+    async function fetchSearchPage(keyword, page, sort = 'default') {
+        const url = `https://www.midishow.com/search/result?q=${encodeURIComponent(keyword)}&page=${page}&sort=${sort}`;
         const resp = await fetch(url, { credentials: 'include' });
         if (!resp.ok) {
             throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
@@ -840,7 +1017,7 @@
     }
 
     // ═══════════════════════════════════════════════════════════
-    // Phase 4 — 批量下载（iframe 串行）
+    // Phase 4 — 批量下载（并发 worker 池）
     // ═══════════════════════════════════════════════════════════
 
     async function startBatchDownload(mode) {
@@ -858,11 +1035,6 @@
             return;
         }
 
-        if (targets.length > MAX_BATCH_SIZE) {
-            appendLog(`超过上限，仅处理前 ${MAX_BATCH_SIZE} 首`, 'warn');
-            targets = targets.slice(0, MAX_BATCH_SIZE);
-        }
-
         // 准备
         appState.isDownloading = true;
         appState.downloadResults.clear();
@@ -876,41 +1048,54 @@
         btnAll.disabled = true;
 
         logEl.innerHTML = '';
-        appendLog(`开始下载 ${targets.length} 首曲目...`, 'info');
+        const wCount = Math.min(appState.concurrency, targets.length);
+        appendLog(`开始下载 ${targets.length} 首曲目 (${wCount} 路并发)...`, 'info');
 
         const startTime = Date.now();
+        let nextIdx = 0;
+        let completed = 0;
 
-        for (let i = 0; i < targets.length; i++) {
-            const item = targets[i];
-            const prefix = `[${i + 1}/${targets.length}]`;
+        async function worker() {
+            while (nextIdx < targets.length) {
+                const idx = nextIdx++;
+                const item = targets[idx];
+                const prefix = `[${idx + 1}/${targets.length}]`;
 
-            appendLog(`${prefix} ${truncate(item.title, 45)}`, 'info');
+                appendLog(`${prefix} ${truncate(item.title, 45)}`, 'info');
 
-            try {
-                const data = await downloadOneViaIframe(item.url);
-                appState.downloadResults.set(item.url, {
-                    title: item.title,
-                    data: data,
-                    success: true
-                });
-                appendLog(`  OK (${(data.length / 1024).toFixed(1)} KB)`, 'ok');
-            } catch (err) {
-                appState.downloadResults.set(item.url, {
-                    title: item.title,
-                    data: null,
-                    success: false,
-                    error: err.message
-                });
-                appendLog(`  失败: ${err.message}`, 'err');
-            }
+                try {
+                    const data = await downloadOneViaIframe(item.url);
+                    appState.downloadResults.set(item.url, {
+                        title: item.title,
+                        data: data,
+                        success: true
+                    });
+                    appendLog(`  OK (${(data.length / 1024).toFixed(1)} KB)`, 'ok');
+                } catch (err) {
+                    appState.downloadResults.set(item.url, {
+                        title: item.title,
+                        data: null,
+                        success: false,
+                        error: err.message
+                    });
+                    appendLog(`  失败: ${err.message}`, 'err');
+                }
 
-            updateProgress(i + 1, targets.length);
-
-            // 间隔控制
-            if (i < targets.length - 1) {
-                await sleep(DOWNLOAD_DELAY);
+                completed++;
+                updateProgress(completed, targets.length);
             }
         }
+
+        // 启动并发 worker，带 stagger 启动间隔
+        const workers = [];
+        for (let w = 0; w < wCount; w++) {
+            workers.push(worker());
+            if (w < wCount - 1) {
+                await sleep(STAGGER_DELAY);
+            }
+        }
+
+        await Promise.all(workers);
 
         // 恢复 UI
         btnSelected.disabled = false;
@@ -1099,6 +1284,42 @@
 
     function truncate(str, maxLen) {
         return str.length > maxLen ? str.substring(0, maxLen - 1) + '…' : str;
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // Phase 6 — 登录检测与详情页直接下载
+    // ═══════════════════════════════════════════════════════════
+
+    function checkLoginStatus() {
+        // 检测登录链接是否还存在（未登录时有此链接）
+        return !document.querySelector('a[href="/user/account/login"]');
+    }
+
+    function directDownloadCurrentMidi() {
+        const MAX_POLL = 5000;
+        const INTERVAL = 300;
+        const start = Date.now();
+
+        function tryClick() {
+            const btn = document.querySelector('button.ms-player-play');
+            // 双重保障：播放按钮存在 + JZZ 已加载（确保 SMF Hook 已就绪）
+            if (btn && window.JZZ && window.JZZ.MIDI && window.JZZ.MIDI.SMF) {
+                btn.click();
+                // 视觉反馈：按钮短暂变绿
+                floatingBtn.style.background = 'linear-gradient(135deg, #40a02b 0%, #4caf38 100%)';
+                setTimeout(() => {
+                    floatingBtn.style.background = 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
+                }, 800);
+                return;
+            }
+            if (Date.now() - start > MAX_POLL) {
+                alert('播放器尚未就绪，请稍后再试');
+                return;
+            }
+            setTimeout(tryClick, INTERVAL);
+        }
+
+        tryClick();
     }
 
     // ═══════════════════════════════════════════════════════════

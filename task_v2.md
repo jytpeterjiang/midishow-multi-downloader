@@ -12,7 +12,7 @@ midishow油猴脚本升级批量下载功能任务描述：
 
 下面我将简要展示一下获取链接与名称的关键HTML代码位置
 
-![1](image/task/1.png)
+![1](image/task_v2/1.png)
 
 在这里，你可以获取到第一个返回的结果链接：[www.midishow.com/midi/lisa-piano-suite-animenz-midi-download-122177](https://www.midishow.com/midi/lisa-piano-suite-animenz-midi-download-122177)
 
@@ -20,7 +20,7 @@ midishow油猴脚本升级批量下载功能任务描述：
 
 类似的，返回的搜索结果下方还有许多类似的块，你都可以仿照上面的方式获取
 
-![2](image/task/2.png)
+![2](image/task_v2/2.png)
 
 接着访问下一页，只需要将page参数改为对应的页数即可，例如访问第二页
 
@@ -34,7 +34,7 @@ midishow油猴脚本升级批量下载功能任务描述：
 
 以上链接为一个用户在搜索框输入“user:Zygarde animenz”后并跳转到第一页对应的链接，用户想下载Zygarde这名作者下关键词为animenz的作品
 
-![3](image/task/3.png)
+![3](image/task_v2/3.png)
 
 如图，同样的，你可以获取该页所有作品的链接与标题并指定page参数来实现翻页
 
